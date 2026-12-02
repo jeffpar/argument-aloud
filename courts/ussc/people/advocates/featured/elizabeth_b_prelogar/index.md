@@ -1,8 +1,8 @@
 ---
 title: Elizabeth B. Prelogar
 layout: pane
-case_count: 36
-last_argument: April 20, 2026
+case_count: 37
+last_argument: December 2, 2026
 ---
 
 # {{ page.title }}
