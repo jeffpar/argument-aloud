@@ -1393,6 +1393,49 @@ async function updateCasesJson(casesPath, newCases, year, laterTermNumbers = nul
     }
 }
 
+// ── Step 1b: audio fallback via per-case detail pages ──────────────────────
+//
+// The argument_audio/YYYY listing is normally the only source of audio_url,
+// but supremecourt.gov has served it with an empty table (seen Dec 2, 2026:
+// every 2026 row vanished, while each case's own oral_arguments/audio/YYYY/
+// DOCKET page, and its MP3, stayed up). When that happens, updateCasesJson()
+// never even runs, so cases argued since the last good listing are left with a
+// transcript but no audio. The Court posts both on the day of argument, so a
+// ussc argument event with a transcript_url but no audio_url is worth one fetch
+// of that case's detail page. The Court's own audio archive starts with the
+// 2010 Term, so earlier terms are skipped.
+async function backfillAudioFromDetailPages(casesPath, yearStr) {
+    if (!exists(casesPath) || yearStr < '2010') return;
+    const existing = readJson(casesPath);
+    let modified = false;
+    for (const c of existing) {
+        const events = c.events || [];
+        for (let i = 0; i < events.length; i++) {
+            const arg = events[i];
+            if ((arg.source || 'ussc') !== 'ussc') continue;
+            if (arg.type !== 'argument' && arg.type !== 'reargument') continue;
+            if (arg.audio_url || !arg.transcript_url) continue;
+            const docket = _ussCcaseNumFromHref(arg.transcript_url) || primaryDocket(c.number || '');
+            if (!docket) continue;
+            const detailUrl = `${BASE_URL}/oral_arguments/audio/${yearStr}/${docket}`;
+            process.stdout.write(`Backfilling audio for ${c.number} (${arg.date || '?'}) from ${detailUrl} ... `);
+            const { audio_url: audioUrl } = await fetchArgumentUrls(detailUrl);
+            await sleep(300);
+            if (!audioUrl) {
+                console.log('no audio found');
+                continue;
+            }
+            events[i] = reorderEvent({ ...arg, audio_url: audioUrl });
+            modified = true;
+            console.log('audio_url set');
+        }
+    }
+    if (modified) {
+        writeJson(casesPath, existing);
+        reportChange(`Backfilled audio from detail pages in ${casesPath}.`);
+    }
+}
+
 // ── Step 4: docket info ────────────────────────────────────────────────────
 
 async function updateDocketInfo(casesPath, termYear = '', caseNumbers = null) {
@@ -1770,6 +1813,12 @@ function migrateTranscripts(casesPath) {
                 writeJson(transcriptPath, envelope);
                 console.log(`Migrated ${relRepo(transcriptPath)}`);
                 total++;
+            } else if (data?.media && !data.media.url && audioMap.get(`${number}|${date}`)) {
+                // Transcript was built before its audio_url was known (the
+                // transcript listing often beats the audio listing).
+                data.media.url = audioMap.get(`${number}|${date}`);
+                writeJson(transcriptPath, data);
+                reportChange(`Set media.url in ${relRepo(transcriptPath)}`);
             }
         }
     }
@@ -3338,6 +3387,8 @@ async function main() {
         vprint('Importing transcript PDFs from supremecourt.gov listing ...');
         await importTranscriptPdfs(casesPath, yearStr, laterTermNumbers);
     }
+
+    await backfillAudioFromDetailPages(casesPath, yearStr);
 
     if (forceReparse) console.log('Reparsing all transcripts (--reparse)...');
     else vprint('Checking for missing transcripts ...');
