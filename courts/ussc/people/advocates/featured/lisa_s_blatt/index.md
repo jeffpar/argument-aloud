@@ -1,8 +1,8 @@
 ---
 title: Lisa S. Blatt
 layout: pane
-case_count: 57
-last_argument: April 20, 2026
+case_count: 58
+last_argument: December 9, 2026
 ---
 
 # {{ page.title }}

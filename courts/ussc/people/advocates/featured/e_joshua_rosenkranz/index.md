@@ -1,8 +1,8 @@
 ---
 title: E. Joshua Rosenkranz
 layout: pane
-case_count: 22
-last_argument: December 1, 2025
+case_count: 23
+last_argument: December 9, 2026
 ---
 
 # {{ page.title }}
